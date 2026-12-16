@@ -1,0 +1,110 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add a dishwasher",
+        "description": "Pick the power sensor of the smart plug your dishwasher is on. The cycle phases are worked out from its power draw.",
+        "data": {
+          "name": "Name",
+          "power_entity": "Power sensor",
+          "door_entity": "Door or vibration sensor (optional)"
+        },
+        "data_description": {
+          "power_entity": "A sensor in watts that reports the dishwasher's power draw.",
+          "door_entity": "When the dishes are clean, activity on this sensor for more than 30 seconds (unloading, not a quick peek) marks the dishwasher as emptied."
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "This power sensor already has a dishwasher."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Dishwasher options",
+        "data": {
+          "notify_targets": "Notify",
+          "notify_finished": "Notify when the dishes are clean",
+          "reminder_minutes": "Remind to unload every",
+          "door_entity": "Door or vibration sensor",
+          "door_marks_emptied": "Door activity marks the dishwasher emptied"
+        },
+        "data_description": {
+          "notify_targets": "Notify actions to send to. Phones (mobile_app) get Mark emptied and Remind me later buttons.",
+          "reminder_minutes": "Repeat the reminder while the clean dishes are waiting. 0 turns reminders off."
+        }
+      }
+    }
+  },
+  "device_automation": {
+    "action_type": {
+      "mark_emptied": "Mark {entity_name} emptied"
+    },
+    "trigger_type": {
+      "started": "{entity_name} started a cycle",
+      "finished": "{entity_name} finished (dishes clean)",
+      "emptied": "{entity_name} was emptied"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "phase": {
+        "name": "Phase",
+        "state": {
+          "idle": "Idle",
+          "prewash": "Pre-wash",
+          "main_wash": "Main wash",
+          "rinse": "Rinse",
+          "final_rinse": "Final rinse",
+          "drying": "Drying",
+          "clean": "Clean"
+        }
+      },
+      "time_remaining": { "name": "Time remaining" },
+      "finish_time": { "name": "Finish time" },
+      "progress": { "name": "Progress" },
+      "last_cycle_energy": { "name": "Last cycle energy" }
+    },
+    "binary_sensor": {
+      "running": { "name": "Running" },
+      "needs_emptying": { "name": "Needs emptying" }
+    },
+    "button": {
+      "mark_emptied": { "name": "Mark emptied" }
+    },
+    "event": {
+      "cycle": {
+        "name": "Cycle",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "started": "Started",
+              "finished": "Finished",
+              "emptied": "Emptied"
+            }
+          }
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "no_dishwasher": { "message": "No matching dishwasher is set up." }
+  },
+  "services": {
+    "mark_emptied": {
+      "name": "Mark emptied",
+      "description": "Mark the clean dishes as put away. Does nothing unless the dishwasher is clean."
+    },
+    "snooze_reminder": {
+      "name": "Snooze reminder",
+      "description": "Push back the next unload reminder.",
+      "fields": {
+        "minutes": {
+          "name": "Minutes",
+          "description": "How long to wait. Defaults to the reminder interval."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "entity": {
+    "sensor": {
+      "phase": {
+        "default": "mdi:dishwasher",
+        "state": {
+          "idle": "mdi:dishwasher-off",
+          "prewash": "mdi:water",
+          "main_wash": "mdi:dishwasher",
+          "rinse": "mdi:water-sync",
+          "final_rinse": "mdi:thermometer-water",
+          "drying": "mdi:heat-wave",
+          "clean": "mdi:check-circle-outline"
+        }
+      },
+      "time_remaining": { "default": "mdi:timer-sand" },
+      "finish_time": { "default": "mdi:clock-end" },
+      "progress": { "default": "mdi:progress-clock" },
+      "last_cycle_energy": { "default": "mdi:lightning-bolt" }
+    },
+    "binary_sensor": {
+      "running": { "default": "mdi:dishwasher", "state": { "off": "mdi:dishwasher-off" } },
+      "needs_emptying": { "default": "mdi:silverware-clean", "state": { "off": "mdi:check" } }
+    },
+    "button": {
+      "mark_emptied": { "default": "mdi:tray-arrow-up" }
+    },
+    "event": {
+      "cycle": { "default": "mdi:dishwasher" }
+    }
+  },
+  "services": {
+    "mark_emptied": { "service": "mdi:tray-arrow-up" },
+    "snooze_reminder": { "service": "mdi:alarm-snooze" }
+  }
+}

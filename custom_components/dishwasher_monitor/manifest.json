@@ -1,0 +1,14 @@
+{
+  "domain": "dishwasher_monitor",
+  "name": "Dishwasher Monitor",
+  "after_dependencies": ["frontend", "mobile_app"],
+  "codeowners": ["@sjfehlen"],
+  "config_flow": true,
+  "dependencies": ["http"],
+  "documentation": "https://github.com/sjfehlen/hass-dishwasher-monitor",
+  "integration_type": "device",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/sjfehlen/hass-dishwasher-monitor/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}
