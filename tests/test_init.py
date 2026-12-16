@@ -172,6 +172,7 @@ async def test_full_cycle(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -
     state = hass.states.get(MAIN)
     assert state.state == "clean"
     assert state.attributes["last_cycle_minutes"] > 100
+    assert state.attributes["custom_ui_more_info"] == "dishwasher-monitor-view"
     assert state.attributes["last_cycle_energy"] > 0
     assert hass.states.get("binary_sensor.dishwasher_needs_emptying").state == "on"
     assert hass.states.get("sensor.dishwasher_progress").state == "100"

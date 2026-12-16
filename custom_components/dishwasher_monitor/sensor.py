@@ -19,6 +19,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from . import DishwasherConfigEntry
+from .const import MORE_INFO_ELEMENT
 from .detector import RUNNING_PHASES, Phase
 from .entity import DishwasherEntity
 from .monitor import DishwasherMonitor
@@ -94,7 +95,7 @@ class PhaseSensor(DishwasherEntity, SensorEntity):
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = [phase.value for phase in Phase]
     _unrecorded_attributes = frozenset(
-        {"time_remaining", "progress", "cycle_energy", "phases", "profile"}
+        {"time_remaining", "progress", "cycle_energy", "phases", "profile", "custom_ui_more_info"}
     )
 
     def __init__(self, monitor: DishwasherMonitor) -> None:
@@ -128,6 +129,8 @@ class PhaseSensor(DishwasherEntity, SensorEntity):
             "power_entity": self.monitor.power_entity,
             "door_entity": self.monitor.door_entity,
             "reminders": bool(self.monitor.notifier.targets),
+            # Makes the more-info dialog show the dishwasher view (frontend/).
+            "custom_ui_more_info": MORE_INFO_ELEMENT,
         }
 
 

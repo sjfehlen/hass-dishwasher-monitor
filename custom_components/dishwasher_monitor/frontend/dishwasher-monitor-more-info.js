@@ -1,16 +1,17 @@
 /*
  * Dishwasher Monitor: a thermostat-style view in the dishwasher's more-info dialog.
  *
- * Home Assistant only has dedicated more-info controls for built-in domains, so
- * this swaps the content of the standard dialog for the dishwasher's main entity
- * (the phase sensor). The dialog's header, settings, history and related tabs
- * are untouched. If a future frontend changes the dialog's internals, the same
- * view opens in a pop-up of its own instead.
+ * The phase sensor carries the attribute custom_ui_more_info, which makes Home
+ * Assistant's more-info dialog render this element in place of its default
+ * controls. A sensor's dialog also shows a state row, a history graph and a
+ * logbook above those controls; while this view is shown it hides them, the way
+ * the climate and vacuum dialogs do. The dialog's header, settings and related
+ * pages stay as they are.
  */
 
 const DOMAIN = "dishwasher_monitor";
 const VIEW_TAG = "dishwasher-monitor-view";
-const VERSION = "0.1.0";
+const VERSION = "0.1.2";
 
 // Colours come from the active theme. A theme can set --dishwasher-<phase>-color
 // to override one phase; otherwise the theme's semantic colours are used.
@@ -23,13 +24,6 @@ const PHASES = {
   final_rinse: { label: "Final rinse", icon: "mdi:thermometer-water", color: themed("final_rinse", "var(--deep-orange-color, #f4511e)") },
   drying: { label: "Drying", icon: "mdi:heat-wave", color: themed("drying", "var(--warning-color, #ffb300)") },
   clean: { label: "Clean", icon: "mdi:check-circle-outline", color: themed("clean", "var(--success-color, #43a047)") },
-};
-
-const isDishwasher = (hass, entityId) => {
-  const entry = hass?.entities?.[entityId];
-  if (entry) return entry.platform === DOMAIN && entry.translation_key === "phase";
-  const attrs = hass?.states?.[entityId]?.attributes;
-  return !!(attrs && "phases" in attrs && "power_entity" in attrs && "cycles_completed" in attrs);
 };
 
 const formatDuration = (minutes) => {
@@ -76,13 +70,25 @@ class DishwasherMonitorView extends HTMLElement {
   }
 
   connectedCallback() {
-    window.__dishwasherMonitorShown = Date.now();
     this._timer = setInterval(() => this._render(), 20000);
     this._render();
   }
 
   disconnectedCallback() {
     clearInterval(this._timer);
+    this._showDialogRows(true);
+  }
+
+  // The rows the dialog puts above every sensor's controls.
+  _dialogRows() {
+    const content = this.getRootNode()?.host; // <more-info-content>
+    const info = content?.getRootNode?.();     // shadow root of <ha-more-info-info>
+    if (!content || !info?.querySelectorAll) return [];
+    return [...info.querySelectorAll("state-card-content, ha-more-info-history, ha-more-info-logbook")];
+  }
+
+  _showDialogRows(show) {
+    for (const row of this._dialogRows()) row.style.display = show ? "" : "none";
   }
 
   _label(phase) {
@@ -119,22 +125,11 @@ class DishwasherMonitorView extends HTMLElement {
     }
   }
 
-  _openDefault() {
-    // The regular more-info content (history, attributes), shown in our pop-up fallback.
-    window.__dishwasherMonitorBypass = this._stateObj.entity_id;
-    this.dispatchEvent(
-      new CustomEvent("hass-more-info", {
-        detail: { entityId: this._stateObj.entity_id, view: "history" },
-        bubbles: true,
-        composed: true,
-      })
-    );
-  }
-
   _render() {
     const s = this._stateObj;
     const hass = this._hass;
     if (!s || !hass) return;
+    if (this.isConnected) this._showDialogRows(false);
     const a = s.attributes;
     const phase = s.state in PHASES ? s.state : "idle";
     const meta = PHASES[phase];
@@ -252,7 +247,6 @@ class DishwasherMonitorView extends HTMLElement {
         button.primary { background: var(--accent); border-color: var(--accent); color: var(--text-primary-color, #fff); }
         button:disabled { opacity: .5; cursor: default; }
         .footer { font-size: .78rem; color: var(--secondary-text-color); text-align: center; margin-top: 12px; }
-        .footer a { color: var(--primary-color); cursor: pointer; text-decoration: none; }
       </style>
       <div class="dial">
         <svg viewBox="0 0 200 200" aria-hidden="true">
@@ -273,134 +267,13 @@ class DishwasherMonitorView extends HTMLElement {
         <div class="stat"><div class="v">${third.value}</div><div class="l">${third.label}</div></div>
       </div>
       <div class="actions">${buttons}</div>
-      <div class="footer">${a.cycles_completed ? `${a.cycles_completed} cycle${a.cycles_completed === 1 ? "" : "s"} tracked` : ""}
-        ${this._inPopup ? ` · <a id="details">History and settings</a>` : ""}</div>
+      <div class="footer">${a.cycles_completed ? `${a.cycles_completed} cycle${a.cycles_completed === 1 ? "" : "s"} tracked` : ""}</div>
     `;
     this.shadowRoot.getElementById("emptied")?.addEventListener("click", () => this._call("mark_emptied"));
     this.shadowRoot.getElementById("snooze")?.addEventListener("click", () => this._call("snooze_reminder"));
-    this.shadowRoot.getElementById("details")?.addEventListener("click", () => this._openDefault());
   }
 }
 
 if (!customElements.get(VIEW_TAG)) customElements.define(VIEW_TAG, DishwasherMonitorView);
-
-/* ---------------------------------------------------------------- in-dialog */
-
-function applyView(host) {
-  const root = host.shadowRoot || host.renderRoot || host;
-  if (!root) return;
-  let view = root.querySelector(VIEW_TAG);
-  const id = host.stateObj?.entity_id;
-  const ours = id && window.__dishwasherMonitorBypass !== id && isDishwasher(host.hass, id);
-  if (ours) {
-    window.__dishwasherMonitorShown = Date.now();
-    if (!view) {
-      view = document.createElement(VIEW_TAG);
-      root.appendChild(view);
-    }
-    for (const child of root.children) {
-      if (child !== view && child.tagName !== "STYLE") child.style.display = "none";
-    }
-    view.stateObj = host.stateObj;
-    view.hass = host.hass;
-  } else if (view) {
-    view.remove();
-    for (const child of root.children) child.style.display = "";
-  }
-}
-
-function patchMoreInfoContent() {
-  const Ctor = customElements.get("more-info-content");
-  if (!Ctor || Ctor.prototype.__dishwasherMonitorPatched) return;
-  const proto = Ctor.prototype;
-  const original = proto.updated;
-  proto.updated = function (changed) {
-    if (original) original.call(this, changed);
-    try {
-      applyView(this);
-    } catch (err) {
-      console.error("Dishwasher Monitor: could not show the dishwasher view", err);
-    }
-  };
-  proto.__dishwasherMonitorPatched = true;
-}
-
-customElements.whenDefined("more-info-content").then(patchMoreInfoContent);
-
-/* ------------------------------------------------------------------ fallback */
-
-function haRoot() {
-  return document.querySelector("home-assistant");
-}
-
-function openPopup(entityId) {
-  const hass = haRoot()?.hass;
-  if (!hass?.states[entityId]) return;
-  document.querySelector("dishwasher-monitor-popup")?.remove();
-  const overlay = document.createElement("dishwasher-monitor-popup");
-  overlay.attachShadow({ mode: "open" }).innerHTML = `
-    <style>
-      .backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 9; display: flex;
-        align-items: center; justify-content: center; }
-      .card { background: var(--ha-dialog-surface-background, var(--card-background-color, #fff)); color: var(--primary-text-color); font-family: var(--ha-font-family-body, inherit);
-        border-radius: var(--ha-dialog-border-radius, 24px); width: min(420px, 100vw); max-height: 100vh;
-        overflow: auto; padding: 8px 20px 20px; box-sizing: border-box; box-shadow: 0 8px 32px rgba(0,0,0,.3); }
-      header { display: flex; align-items: center; gap: 8px; padding: 8px 0; font-size: 1.25rem; }
-      header span { flex: 1; }
-      .close { cursor: pointer; background: none; border: none; color: inherit; padding: 8px; }
-      @media (max-width: 450px) { .card { height: 100vh; border-radius: 0; } }
-    </style>
-    <div class="backdrop"><div class="card">
-      <header><button class="close" aria-label="Close"><ha-icon icon="mdi:close"></ha-icon></button>
-        <span></span></header>
-    </div></div>`;
-  const root = overlay.shadowRoot;
-  root.querySelector("header span").textContent =
-    hass.states[entityId].attributes.friendly_name || "Dishwasher";
-  const view = document.createElement(VIEW_TAG);
-  view._inPopup = true;
-  view.stateObj = hass.states[entityId];
-  view.hass = hass;
-  root.querySelector(".card").appendChild(view);
-  const close = () => {
-    clearInterval(feed);
-    overlay.remove();
-  };
-  root.querySelector(".close").addEventListener("click", close);
-  root.querySelector(".backdrop").addEventListener("click", (ev) => {
-    if (ev.target === ev.currentTarget) close();
-  });
-  view.addEventListener("hass-more-info", close);
-  const feed = setInterval(() => {
-    const h = haRoot()?.hass;
-    if (h) view.hass = h;
-  }, 1000);
-  document.body.appendChild(overlay);
-}
-
-// If the dialog content could not be swapped (e.g. a frontend update renamed
-// its internals), show the view in a pop-up of its own instead.
-window.addEventListener(
-  "hass-more-info",
-  (ev) => {
-    const entityId = ev.detail?.entityId;
-    const hass = haRoot()?.hass;
-    if (!entityId || !hass || !isDishwasher(hass, entityId)) return;
-    if (window.__dishwasherMonitorBypass === entityId) {
-      setTimeout(() => (window.__dishwasherMonitorBypass = undefined), 3000);
-      return;
-    }
-    const opened = Date.now();
-    setTimeout(() => {
-      if ((window.__dishwasherMonitorShown || 0) >= opened) return;
-      console.info("Dishwasher Monitor: more-info dialog not patched, using a pop-up");
-      document.querySelector("home-assistant")?.dispatchEvent(
-        new CustomEvent("hass-more-info", { detail: { entityId: "" }, bubbles: true, composed: true })
-      );
-      openPopup(entityId);
-    }, 1500);
-  },
-  true
-);
 
 console.info(`%c DISHWASHER-MONITOR %c ${VERSION} `, "color:#fff;background:#1b8a9c", "color:#1b8a9c");

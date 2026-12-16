@@ -24,19 +24,18 @@ class DishwasherEntity(Entity):
             name=monitor.name,
             manufacturer="Dishwasher Monitor",
             model="Power-signature cycle tracker",
-            via_device=_plug_identifier(monitor),
+            via_device_id=_plug_device_id(monitor),
         )
 
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(self.monitor.async_add_listener(self.async_write_ha_state))
 
 
-def _plug_identifier(monitor: DishwasherMonitor) -> tuple[str, str] | None:
+def _plug_device_id(monitor: DishwasherMonitor) -> str | None:
     """Link to the smart plug that measures the power, if it has a device."""
     entity = er.async_get(monitor.hass).async_get(monitor.power_entity)
     if entity is None or entity.device_id is None:
         return None
-    device = dr.async_get(monitor.hass).async_get(entity.device_id)
-    if device is None or not device.identifiers:
+    if dr.async_get(monitor.hass).async_get(entity.device_id) is None:
         return None
-    return next(iter(device.identifiers))
+    return entity.device_id

@@ -35,6 +35,7 @@ ACTION_EMPTIED: Final = "EMPTIED"
 ACTION_SNOOZE: Final = "SNOOZE"
 
 FRONTEND_URL: Final = f"/{DOMAIN}_static"
+MORE_INFO_ELEMENT: Final = "dishwasher-monitor-view"
 FRONTEND_SCRIPT: Final = "dishwasher-monitor-more-info.js"
 
 # How often the cycle is re-evaluated without a new power reading (the plug

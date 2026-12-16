@@ -37,9 +37,10 @@ The view uses your theme's colours, fonts and corner radius. To change the
 colour of one phase, set `dishwasher-<phase>-color` in your theme, for example
 `dishwasher-rinse-color: "#26a69a"`.
 
-The view loads automatically; you don't need to add a dashboard resource. If
-a future Home Assistant release changes the more-info dialog so the view can't
-be placed inside it, the same view opens in a pop-up of its own.
+The view loads automatically; you don't need to add a dashboard resource. It
+uses Home Assistant's `custom_ui_more_info` hook, so HA itself renders it in the
+dialog. The sensor's usual state row, history graph and logbook are hidden there,
+as they are for thermostats and vacuums; history is still on the History page.
 
 ### Automations
 

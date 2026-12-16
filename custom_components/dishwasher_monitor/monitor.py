@@ -82,10 +82,11 @@ class DishwasherMonitor:
 
     @property
     def device_id(self) -> str | None:
-        device = dr.async_get(self.hass).async_get_device(
-            identifiers={(DOMAIN, self.entry.entry_id)}
-        )
-        return device.id if device else None
+        registry = dr.async_get(self.hass)
+        for device in dr.async_entries_for_config_entry(registry, self.entry.entry_id):
+            if (DOMAIN, self.entry.entry_id) in device.identifiers:
+                return device.id
+        return None
 
     # --------------------------------------------------------------- lifecycle
 
