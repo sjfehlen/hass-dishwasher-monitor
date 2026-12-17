@@ -282,7 +282,7 @@ async def test_live_progress_notification(
     assert len(live()) == 1
     start = live()[0]
     assert start["title"] == "Dishwasher"
-    assert start["message"].startswith("Pre-wash · done around ")
+    assert start["message"].startswith("Pre-wash · ready at ")
     data = start["data"]
     assert data["live_update"] is True
     assert data["progress"] == 0
@@ -290,7 +290,6 @@ async def test_live_progress_notification(
     assert data["chronometer"] is True
     assert data["when"] == int((dt_util.utcnow() + timedelta(minutes=175)).timestamp())
     assert data["critical_text"] == "Pre-wash"
-    assert data["persistent"] is True
     assert "silent" not in data
 
     # each phase change updates it quietly
@@ -298,7 +297,6 @@ async def test_live_progress_notification(
     update = live()[-1]
     assert update["message"].startswith("Main wash")
     assert update["data"]["silent"] is True
-    assert update["data"]["alert_once"] is True
     assert 0 < update["data"]["progress"] < 100
 
     # and it is refreshed between phases
@@ -324,6 +322,30 @@ async def test_live_progress_notification(
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
     assert all(c.data["data"]["tag"] != live_tag for c in calls[count:])
+
+
+async def test_live_progress_android_layout(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    MockConfigEntry(
+        domain="mobile_app",
+        data={"device_name": "Pixel 9", "os_name": "Android", "webhook_id": "abc"},
+    ).add_to_hass(hass)
+    android = async_mock_service(hass, "notify", "mobile_app_pixel_9")
+    iphone = async_mock_service(hass, "notify", "mobile_app_phone")
+    await setup(hass, {OPT_NOTIFY_TARGETS: ["mobile_app_pixel_9", "mobile_app_phone"]})
+    await power(hass, freezer, 35)
+
+    data = android[-1].data["data"]
+    assert data["live_update"] is True
+    assert "chronometer" not in data
+    finish = dt_util.as_local(dt_util.utcnow() + timedelta(minutes=175))
+    assert data["critical_text"] == finish.strftime("%-I:%M")
+    assert data["icon_url"] == "/dishwasher_monitor_static/notification-icon.png"
+    assert data["visibility"] == "public"
+    assert data["persistent"] is True
+    assert iphone[-1].data["data"]["chronometer"] is True
+    assert "icon_url" not in iphone[-1].data["data"]
 
 
 async def test_live_progress_restored_after_reload(

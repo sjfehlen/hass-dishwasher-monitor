@@ -64,7 +64,8 @@ every phase change and every 10 minutes, and replaced by the "dishes are
 clean" notification at the end. It uses the Companion app's `live_update`
 notifications (Home Assistant 2026.7 or later):
 
-- **Android 16+** shows it as a Live Update (pinned, status-bar chip). On
+- **Android 16+** shows it as a Live Update (pinned, with the finish time in
+  the status-bar chip and the dishwasher icon). On
   Samsung, the chip may need *Live notifications for all apps* in developer
   options. Older Android versions show it as a persistent notification with a
   progress bar.

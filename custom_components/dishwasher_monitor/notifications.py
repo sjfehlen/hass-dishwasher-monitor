@@ -11,13 +11,14 @@ from homeassistant.helpers.event import (
     async_track_point_in_utc_time,
     async_track_time_interval,
 )
-from homeassistant.util import dt as dt_util
+from homeassistant.util import dt as dt_util, slugify
 
 from .const import (
     ACTION_EMPTIED,
     ACTION_PREFIX,
     ACTION_SNOOZE,
     DEFAULT_REMINDER_MINUTES,
+    FRONTEND_URL,
     LIVE_REFRESH_MINUTES,
     NOTIFICATION_ACTION_EVENT,
     OPT_LIVE_PROGRESS,
@@ -42,6 +43,7 @@ PHASE_LABELS: dict[Phase, str] = {
     Phase.DRYING: "Drying",
 }
 LIVE_COLOR = "#1E9E8F"
+LIVE_ICON_URL = f"{FRONTEND_URL}/notification-icon.png"
 
 
 def available_notify_targets(hass: HomeAssistant) -> list[str]:
@@ -176,7 +178,17 @@ class Notifier:
             self._unsub_live = async_track_time_interval(
                 self.hass, self._refresh_live, timedelta(minutes=LIVE_REFRESH_MINUTES)
             )
-        self.hass.async_create_task(self._call_all(self.live_payload(first=first), phones_only=True))
+        for target in self.phones:
+            payload = self.live_payload(first=first, android=self._is_android(target))
+            self.hass.async_create_task(self._call(target, payload))
+
+    def _is_android(self, target: str) -> bool:
+        """Whether a mobile_app notify target is an Android phone."""
+        for entry in self.hass.config_entries.async_entries("mobile_app"):
+            name = entry.data.get("device_name")
+            if name and slugify(f"mobile_app_{name}") == target:
+                return "android" in str(entry.data.get("os_name", "")).lower()
+        return False
 
     @callback
     def _refresh_live(self, _now: datetime) -> None:
@@ -203,34 +215,51 @@ class Notifier:
             self._unsub_live()
             self._unsub_live = None
 
-    def live_payload(self, *, first: bool) -> dict[str, Any]:
+    def live_payload(self, *, first: bool, android: bool = False) -> dict[str, Any]:
+        """The live notification.
+
+        iPhone (Live Activity): a countdown and a bar that fills.
+        Android (Live Update): the finish time in the status-bar chip and the
+        dishwasher icon. Android's own countdown sits squashed against the
+        title, so it is left out there.
+        """
         det = self.monitor.detector
         now = dt_util.utcnow()
         label = PHASE_LABELS.get(det.phase, "Running")
-        finish = det.finishes_at(now) or now
-        clock = dt_util.as_local(finish).strftime("%-I:%M %p")
+        finish = dt_util.as_local(det.finishes_at(now) or now)
+        clock = finish.strftime("%-I:%M")
+        ampm = finish.strftime("%p")
         data: dict[str, Any] = {
             "tag": self.live_tag,
             "live_update": True,
             "progress": int(det.progress(now) or 0),
             "progress_max": 100,
-            "chronometer": True,
-            "when": int(finish.timestamp()),
-            "critical_text": label,
             "notification_icon": "mdi:dishwasher",
-            "notification_icon_color": LIVE_COLOR,
-            "progress_bar_color": LIVE_COLOR,
-            "progress_bar_direction": "increasing",
-            "color": LIVE_COLOR,
-            "alert_once": True,
-            "sticky": True,
-            "persistent": True,
         }
-        if not first:
-            data["silent"] = True
+        if android:
+            data |= {
+                "critical_text": clock,
+                "icon_url": LIVE_ICON_URL,
+                "color": LIVE_COLOR,
+                "visibility": "public",
+                "alert_once": True,
+                "sticky": True,
+                "persistent": True,
+            }
+        else:
+            data |= {
+                "chronometer": True,
+                "when": int(finish.timestamp()),
+                "critical_text": label,
+                "notification_icon_color": LIVE_COLOR,
+                "progress_bar_color": LIVE_COLOR,
+                "progress_bar_direction": "increasing",
+            }
+            if not first:
+                data["silent"] = True
         return {
             "title": self.monitor.name,
-            "message": f"{label} · done around {clock}",
+            "message": f"{label} · ready at {clock} {ampm}",
             "data": data,
         }
 
@@ -300,10 +329,13 @@ class Notifier:
 
     async def _call_all(self, payload: dict[str, Any], *, phones_only: bool = False) -> None:
         for target in self.phones if phones_only else self.targets:
-            if not self.hass.services.has_service("notify", target):
-                _LOGGER.warning("Notify service notify.%s does not exist", target)
-                continue
-            try:
-                await self.hass.services.async_call("notify", target, payload, blocking=False)
-            except Exception:  # noqa: BLE001 - one bad target must not stop the rest
-                _LOGGER.exception("Could not notify notify.%s", target)
+            await self._call(target, payload)
+
+    async def _call(self, target: str, payload: dict[str, Any]) -> None:
+        if not self.hass.services.has_service("notify", target):
+            _LOGGER.warning("Notify service notify.%s does not exist", target)
+            return
+        try:
+            await self.hass.services.async_call("notify", target, payload, blocking=False)
+        except Exception:  # noqa: BLE001 - one bad target must not stop the rest
+            _LOGGER.exception("Could not notify notify.%s", target)
