@@ -18,7 +18,6 @@ from .const import (
     ACTION_PREFIX,
     ACTION_SNOOZE,
     DEFAULT_REMINDER_MINUTES,
-    FRONTEND_URL,
     LIVE_REFRESH_MINUTES,
     NOTIFICATION_ACTION_EVENT,
     OPT_LIVE_PROGRESS,
@@ -43,7 +42,6 @@ PHASE_LABELS: dict[Phase, str] = {
     Phase.DRYING: "Drying",
 }
 LIVE_COLOR = "#1E9E8F"
-LIVE_ICON_URL = f"{FRONTEND_URL}/notification-icon.png"
 
 
 def available_notify_targets(hass: HomeAssistant) -> list[str]:
@@ -216,41 +214,37 @@ class Notifier:
             self._unsub_live = None
 
     def live_payload(self, *, first: bool, android: bool = False) -> dict[str, Any]:
-        """The live notification.
+        """The live notification: phase, progress bar and a countdown.
 
-        iPhone (Live Activity): a countdown and a bar that fills.
-        Android (Live Update): the finish time in the status-bar chip and the
-        dishwasher icon. Android's own countdown sits squashed against the
-        title, so it is left out there.
+        iPhone gets a Live Activity, Android a Live Update. Keep the Android
+        payload to the fields known to work there: 0.2.1 added icon_url,
+        visibility and a chip without a chronometer, and the Android
+        Companion app (Galaxy S25, Android 16) stopped showing it and then
+        crashed on launch until the phone was restarted.
         """
         det = self.monitor.detector
         now = dt_util.utcnow()
         label = PHASE_LABELS.get(det.phase, "Running")
         finish = dt_util.as_local(det.finishes_at(now) or now)
-        clock = finish.strftime("%-I:%M")
-        ampm = finish.strftime("%p")
         data: dict[str, Any] = {
             "tag": self.live_tag,
             "live_update": True,
             "progress": int(det.progress(now) or 0),
             "progress_max": 100,
+            "chronometer": True,
+            "when": int(finish.timestamp()),
+            "critical_text": label,
             "notification_icon": "mdi:dishwasher",
         }
         if android:
             data |= {
-                "critical_text": clock,
-                "icon_url": LIVE_ICON_URL,
                 "color": LIVE_COLOR,
-                "visibility": "public",
                 "alert_once": True,
                 "sticky": True,
                 "persistent": True,
             }
         else:
             data |= {
-                "chronometer": True,
-                "when": int(finish.timestamp()),
-                "critical_text": label,
                 "notification_icon_color": LIVE_COLOR,
                 "progress_bar_color": LIVE_COLOR,
                 "progress_bar_direction": "increasing",
@@ -259,7 +253,7 @@ class Notifier:
                 data["silent"] = True
         return {
             "title": self.monitor.name,
-            "message": f"{label} · ready at {clock} {ampm}",
+            "message": f"{label} · ready at {finish.strftime('%-I:%M %p')}",
             "data": data,
         }
 

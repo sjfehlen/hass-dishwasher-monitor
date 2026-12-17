@@ -338,14 +338,12 @@ async def test_live_progress_android_layout(
 
     data = android[-1].data["data"]
     assert data["live_update"] is True
-    assert "chronometer" not in data
-    finish = dt_util.as_local(dt_util.utcnow() + timedelta(minutes=175))
-    assert data["critical_text"] == finish.strftime("%-I:%M")
-    assert data["icon_url"] == "/dishwasher_monitor_static/notification-icon.png"
-    assert data["visibility"] == "public"
+    assert data["chronometer"] is True
     assert data["persistent"] is True
-    assert iphone[-1].data["data"]["chronometer"] is True
-    assert "icon_url" not in iphone[-1].data["data"]
+    # fields that broke the Android Companion app in 0.2.1
+    assert not {"icon_url", "visibility"} & data.keys()
+    assert "silent" not in data
+    assert iphone[-1].data["data"]["progress_bar_direction"] == "increasing"
 
 
 async def test_live_progress_restored_after_reload(
