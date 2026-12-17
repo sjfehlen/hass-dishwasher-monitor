@@ -25,6 +25,7 @@ from .const import (
     DEFAULT_REMINDER_MINUTES,
     DOMAIN,
     OPT_DOOR_EMPTIES,
+    OPT_LIVE_PROGRESS,
     OPT_NOTIFY_FINISHED,
     OPT_NOTIFY_TARGETS,
     OPT_REMINDER_MINUTES,
@@ -97,6 +98,9 @@ class DishwasherOptionsFlow(OptionsFlowWithReload):
                         mode=selector.SelectSelectorMode.DROPDOWN,
                     )
                 ),
+                vol.Optional(
+                    OPT_LIVE_PROGRESS, default=options.get(OPT_LIVE_PROGRESS, True)
+                ): selector.BooleanSelector(),
                 vol.Optional(
                     OPT_NOTIFY_FINISHED, default=options.get(OPT_NOTIFY_FINISHED, True)
                 ): selector.BooleanSelector(),

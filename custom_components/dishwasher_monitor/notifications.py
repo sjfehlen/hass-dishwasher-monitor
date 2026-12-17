@@ -1,4 +1,4 @@
-"""Phone notifications: cycle finished, reminders to unload, and their buttons."""
+"""Phone notifications: live progress, cycle finished, reminders to unload."""
 
 from __future__ import annotations
 
@@ -7,7 +7,10 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
-from homeassistant.helpers.event import async_track_point_in_utc_time
+from homeassistant.helpers.event import (
+    async_track_point_in_utc_time,
+    async_track_time_interval,
+)
 from homeassistant.util import dt as dt_util
 
 from .const import (
@@ -15,7 +18,9 @@ from .const import (
     ACTION_PREFIX,
     ACTION_SNOOZE,
     DEFAULT_REMINDER_MINUTES,
+    LIVE_REFRESH_MINUTES,
     NOTIFICATION_ACTION_EVENT,
+    OPT_LIVE_PROGRESS,
     OPT_NOTIFY_FINISHED,
     OPT_NOTIFY_TARGETS,
     OPT_REMINDER_MINUTES,
@@ -28,6 +33,15 @@ if TYPE_CHECKING:
     from .monitor import DishwasherMonitor
 
 _LOGGER = logging.getLogger(__name__)
+
+PHASE_LABELS: dict[Phase, str] = {
+    Phase.PREWASH: "Pre-wash",
+    Phase.MAIN_WASH: "Main wash",
+    Phase.RINSE: "Rinse",
+    Phase.FINAL_RINSE: "Final rinse",
+    Phase.DRYING: "Drying",
+}
+LIVE_COLOR = "#1E9E8F"
 
 
 def available_notify_targets(hass: HomeAssistant) -> list[str]:
@@ -59,6 +73,7 @@ class Notifier:
         self._unsub_action: CALLBACK_TYPE | None = None
         self._unsub_reminder: CALLBACK_TYPE | None = None
         self._shown = False  # a notification may be on the phones
+        self._unsub_live: CALLBACK_TYPE | None = None  # live notification refresh
 
     # ------------------------------------------------------------------ options
 
@@ -71,12 +86,24 @@ class Notifier:
         return bool(self.entry.options.get(OPT_NOTIFY_FINISHED, True))
 
     @property
+    def live_progress(self) -> bool:
+        return bool(self.entry.options.get(OPT_LIVE_PROGRESS, True))
+
+    @property
+    def phones(self) -> list[str]:
+        return [t for t in self.targets if t.startswith("mobile_app_")]
+
+    @property
     def reminder_minutes(self) -> int:
         return int(self.entry.options.get(OPT_REMINDER_MINUTES, DEFAULT_REMINDER_MINUTES))
 
     @property
     def tag(self) -> str:
         return f"dishwasher_monitor_{self.entry.entry_id}"
+
+    @property
+    def live_tag(self) -> str:
+        return f"dishwasher_monitor_live_{self.entry.entry_id}"
 
     def _action(self, kind: str) -> str:
         return f"{ACTION_PREFIX}_{kind}_{self.entry.entry_id}"
@@ -92,6 +119,9 @@ class Notifier:
         if self.monitor.detector.phase is Phase.CLEAN:
             self._shown = bool(self.targets)
             self._schedule_reminder(self.reminder_minutes)
+        # After a restart mid-cycle, bring the live notification back up to date.
+        elif self.monitor.detector.running:
+            self._update_live(first=False)
 
     @callback
     def async_stop(self) -> None:
@@ -99,12 +129,18 @@ class Notifier:
             self._unsub_action()
             self._unsub_action = None
         self._cancel_reminder()
+        self._stop_live_refresh()
 
     # ------------------------------------------------------------------ events
 
     @callback
     def handle(self, event: CycleEvent) -> None:
+        if event.kind == "phase":
+            if event.phase in PHASE_LABELS:
+                self._update_live(first=event.phase is Phase.PREWASH)
+            return
         if event.kind == "finished":
+            self._end_live()
             if self.notify_finished:
                 self.hass.async_create_task(self._send_finished())
             self._schedule_reminder(self.reminder_minutes)
@@ -128,6 +164,75 @@ class Notifier:
             self.monitor.mark_emptied()
         elif action == self._action(ACTION_SNOOZE):
             self.snooze()
+
+    # -------------------------------------------------------- live progress
+
+    @callback
+    def _update_live(self, *, first: bool) -> None:
+        """Start or refresh the lock-screen progress notification."""
+        if not self.live_progress or not self.phones:
+            return
+        if self._unsub_live is None:
+            self._unsub_live = async_track_time_interval(
+                self.hass, self._refresh_live, timedelta(minutes=LIVE_REFRESH_MINUTES)
+            )
+        self.hass.async_create_task(self._call_all(self.live_payload(first=first), phones_only=True))
+
+    @callback
+    def _refresh_live(self, _now: datetime) -> None:
+        if not self.monitor.detector.running:
+            self._stop_live_refresh()
+            return
+        self._update_live(first=False)
+
+    @callback
+    def _end_live(self) -> None:
+        if self._unsub_live is None:
+            return
+        self._stop_live_refresh()
+        self.hass.async_create_task(
+            self._call_all(
+                {"message": "clear_notification", "data": {"tag": self.live_tag}},
+                phones_only=True,
+            )
+        )
+
+    @callback
+    def _stop_live_refresh(self) -> None:
+        if self._unsub_live:
+            self._unsub_live()
+            self._unsub_live = None
+
+    def live_payload(self, *, first: bool) -> dict[str, Any]:
+        det = self.monitor.detector
+        now = dt_util.utcnow()
+        label = PHASE_LABELS.get(det.phase, "Running")
+        finish = det.finishes_at(now) or now
+        clock = dt_util.as_local(finish).strftime("%-I:%M %p")
+        data: dict[str, Any] = {
+            "tag": self.live_tag,
+            "live_update": True,
+            "progress": int(det.progress(now) or 0),
+            "progress_max": 100,
+            "chronometer": True,
+            "when": int(finish.timestamp()),
+            "critical_text": label,
+            "notification_icon": "mdi:dishwasher",
+            "notification_icon_color": LIVE_COLOR,
+            "progress_bar_color": LIVE_COLOR,
+            "progress_bar_direction": "increasing",
+            "color": LIVE_COLOR,
+            "alert_once": True,
+            "sticky": True,
+            "persistent": True,
+        }
+        if not first:
+            data["silent"] = True
+        return {
+            "title": self.monitor.name,
+            "message": f"{label} · done around {clock}",
+            "data": data,
+        }
 
     # --------------------------------------------------------------- reminders
 
@@ -194,9 +299,7 @@ class Notifier:
         await self._call_all(payload, phones_only=True)
 
     async def _call_all(self, payload: dict[str, Any], *, phones_only: bool = False) -> None:
-        for target in self.targets:
-            if phones_only and not target.startswith("mobile_app_"):
-                continue
+        for target in self.phones if phones_only else self.targets:
             if not self.hass.services.has_service("notify", target):
                 _LOGGER.warning("Notify service notify.%s does not exist", target)
                 continue

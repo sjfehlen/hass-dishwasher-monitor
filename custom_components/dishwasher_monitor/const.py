@@ -11,11 +11,14 @@ CONF_DOOR_ENTITY: Final = "door_entity"
 
 OPT_NOTIFY_TARGETS: Final = "notify_targets"
 OPT_NOTIFY_FINISHED: Final = "notify_finished"
+OPT_LIVE_PROGRESS: Final = "live_progress"
 OPT_REMINDER_MINUTES: Final = "reminder_minutes"
 OPT_DOOR_EMPTIES: Final = "door_marks_emptied"
 
 DEFAULT_NAME: Final = "Dishwasher"
 DEFAULT_REMINDER_MINUTES: Final = 60
+# How often the live progress notification is refreshed between phase changes.
+LIVE_REFRESH_MINUTES: Final = 10
 
 SERVICE_MARK_EMPTIED: Final = "mark_emptied"
 SERVICE_SNOOZE_REMINDER: Final = "snooze_reminder"

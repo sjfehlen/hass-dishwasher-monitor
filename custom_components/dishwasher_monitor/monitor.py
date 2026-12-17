@@ -169,6 +169,7 @@ class DishwasherMonitor:
         for event in events:
             _LOGGER.debug("%s: %s (%s)", self.name, event.kind, event.phase)
             if event.kind == "phase":
+                self.notifier.handle(event)
                 continue
             self.hass.bus.async_fire(
                 EVENT_DISHWASHER,

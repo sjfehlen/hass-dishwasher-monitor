@@ -19,12 +19,14 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
 
 from custom_components.dishwasher_monitor.const import (
     CONF_DOOR_ENTITY,
     CONF_POWER_ENTITY,
     DOMAIN,
     EVENT_DISHWASHER,
+    OPT_LIVE_PROGRESS,
     OPT_NOTIFY_TARGETS,
     OPT_REMINDER_MINUTES,
 )
@@ -219,7 +221,12 @@ async def test_notifications_and_phone_buttons(
 ) -> None:
     calls = async_mock_service(hass, "notify", "mobile_app_phone")
     entry = await setup(
-        hass, {OPT_NOTIFY_TARGETS: ["mobile_app_phone"], OPT_REMINDER_MINUTES: 60}
+        hass,
+        {
+            OPT_NOTIFY_TARGETS: ["mobile_app_phone"],
+            OPT_REMINDER_MINUTES: 60,
+            OPT_LIVE_PROGRESS: False,
+        },
     )
     await run_cycle(hass, freezer)
     assert len(calls) == 1
@@ -256,6 +263,82 @@ async def test_notifications_and_phone_buttons(
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
     assert calls[-1].data["message"] == "clear_notification"
+
+
+async def test_live_progress_notification(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    calls = async_mock_service(hass, "notify", "mobile_app_phone")
+    other = async_mock_service(hass, "notify", "family_tv")
+    entry = await setup(
+        hass, {OPT_NOTIFY_TARGETS: ["mobile_app_phone", "notify.family_tv"]}
+    )
+    live_tag = f"dishwasher_monitor_live_{entry.entry_id}"
+
+    def live() -> list:
+        return [c.data for c in calls if c.data["data"]["tag"] == live_tag]
+
+    await power(hass, freezer, 35)
+    assert len(live()) == 1
+    start = live()[0]
+    assert start["title"] == "Dishwasher"
+    assert start["message"].startswith("Pre-wash · done around ")
+    data = start["data"]
+    assert data["live_update"] is True
+    assert data["progress"] == 0
+    assert data["progress_max"] == 100
+    assert data["chronometer"] is True
+    assert data["when"] == int((dt_util.utcnow() + timedelta(minutes=175)).timestamp())
+    assert data["critical_text"] == "Pre-wash"
+    assert data["persistent"] is True
+    assert "silent" not in data
+
+    # each phase change updates it quietly
+    await power(hass, freezer, 770, 35)
+    update = live()[-1]
+    assert update["message"].startswith("Main wash")
+    assert update["data"]["silent"] is True
+    assert update["data"]["alert_once"] is True
+    assert 0 < update["data"]["progress"] < 100
+
+    # and it is refreshed between phases
+    count = len(live())
+    freezer.tick(timedelta(minutes=10))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert len(live()) == count + 1
+    assert live()[-1]["data"]["progress"] > update["data"]["progress"]
+
+    # finishing ends it, then the normal "clean" notification follows
+    await run_cycle(hass, freezer)  # finishes the running cycle
+    clears = [c for c in live() if c["message"] == "clear_notification"]
+    assert clears
+    assert live()[-1]["message"] == "clear_notification"
+    assert calls[-1].data["message"].startswith("The dishes are clean.")
+    # only phones get live notifications
+    assert all(c.data["data"]["tag"] != live_tag for c in other)
+
+    # no more refreshes once it is clean
+    count = len(calls)
+    freezer.tick(timedelta(minutes=30))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert all(c.data["data"]["tag"] != live_tag for c in calls[count:])
+
+
+async def test_live_progress_restored_after_reload(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    calls = async_mock_service(hass, "notify", "mobile_app_phone")
+    entry = await setup(hass, {OPT_NOTIFY_TARGETS: ["mobile_app_phone"]})
+    await power(hass, freezer, 35)
+    await power(hass, freezer, 770, 35)
+    count = len(calls)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert len(calls) == count + 1
+    assert calls[-1].data["message"].startswith("Main wash")
+    assert calls[-1].data["data"]["silent"] is True
 
 
 async def test_no_notifications_without_targets(

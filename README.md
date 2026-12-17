@@ -57,6 +57,21 @@ When the dishes are clean you get a notification with **Mark emptied** and
 *N* minutes (set N to 0 to turn reminders off). The notification is cleared
 from the phones once the dishwasher is emptied.
 
+**Live progress** (on by default): while a cycle runs, phones get a
+lock-screen notification with the phase, a progress bar and a countdown to the
+estimated finish, like a flight or delivery tracker. It is updated quietly at
+every phase change and every 10 minutes, and replaced by the "dishes are
+clean" notification at the end. It uses the Companion app's `live_update`
+notifications (Home Assistant 2026.7 or later):
+
+- **Android 16+** shows it as a Live Update (pinned, status-bar chip). On
+  Samsung, the chip may need *Live notifications for all apps* in developer
+  options. Older Android versions show it as a persistent notification with a
+  progress bar.
+- **iPhone (iOS 17.2+)** shows it as a Live Activity on the lock screen and in
+  the Dynamic Island. Live Activities are still a beta feature of the iOS app;
+  turn them on in the app's settings.
+
 ### Door sensor (optional)
 
 With a door or vibration sensor configured, activity lasting more than 30

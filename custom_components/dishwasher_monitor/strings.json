@@ -25,6 +25,7 @@
         "title": "Dishwasher options",
         "data": {
           "notify_targets": "Notify",
+          "live_progress": "Live progress notification while running",
           "notify_finished": "Notify when the dishes are clean",
           "reminder_minutes": "Remind to unload every",
           "door_entity": "Door or vibration sensor",
@@ -32,6 +33,7 @@
         },
         "data_description": {
           "notify_targets": "Notify actions to send to. Phones (mobile_app) get Mark emptied and Remind me later buttons.",
+          "live_progress": "Phones show the phase, a progress bar and a countdown on the lock screen while the dishwasher runs (Android Live Update, iPhone Live Activity). Needs Home Assistant 2026.7 or later.",
           "reminder_minutes": "Repeat the reminder while the clean dishes are waiting. 0 turns reminders off."
         }
       }
